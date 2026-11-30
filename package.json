@@ -1,0 +1,54 @@
+{
+  "name": "moko-browser-assistant",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Your browser. Your AI. Your language.",
+  "type": "module",
+  "packageManager": "pnpm@12.25.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "wxt",
+    "build": "wxt build",
+    "zip": "wxt zip",
+    "postinstall": "wxt prepare",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "audit": "pnpm audit --audit-level high",
+    "secret:scan": "node scripts/scan-secrets.mjs",
+    "validate:package": "node scripts/validate-package.mjs",
+    "lint": "eslint . --max-warnings 0",
+    "format:check": "prettier --check .",
+    "quality": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm secret:scan && pnpm build && pnpm validate:package"
+  },
+  "dependencies": {
+    "lucide-react": "^0.468.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@playwright/test": "^1.56.0",
+    "@testing-library/jest-dom": "^6.9.0",
+    "@testing-library/react": "^16.3.0",
+    "@types/chrome": "^0.1.30",
+    "@types/node": "^24.10.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@wxt-dev/module-react": "^1.2.2",
+    "axe-core": "^4.11.0",
+    "eslint": "^9.39.0",
+    "eslint-plugin-react-hooks": "^7.0.0",
+    "jsdom": "^27.2.0",
+    "prettier": "^3.7.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.48.0",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2",
+    "wxt": "^0.21.0"
+  }
+}

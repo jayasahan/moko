@@ -1,0 +1,14 @@
+node_modules/
+.corepack/
+.npm-cache/
+.npm-skills-cache/
+.wxt/
+.output/
+coverage/
+playwright-report/
+test-results/
+.chrome-icon*/
+*.log
+.env
+.env.*
+!.env.example

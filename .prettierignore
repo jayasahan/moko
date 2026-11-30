@@ -1,0 +1,13 @@
+.output
+.wxt
+node_modules
+pnpm-lock.yaml
+playwright-report
+.corepack
+.npm-cache
+.agents/skills/frontend-design
+.agents/skills/systematic-debugging
+.agents/skills/test-driven-development
+.agents/skills/verification-before-completion
+.agents/skills/web-design-guidelines
+.agents/skills/webapp-testing
