@@ -1,16 +1,19 @@
 # Third-party notices
 
-This file records direct runtime and development dependencies for v0.1.0. Exact resolved versions are authoritative in `pnpm-lock.yaml` after installation.
+This inventory covers the direct runtime dependencies and principal development tools declared in `package.json`. The lockfile records the exact resolved package versions. Transitive packages have their own licenses and notices; inspect the dependency package and lockfile before redistribution.
 
-| Project                                          | Purpose                     | License                          | Source                                                                   |
-| ------------------------------------------------ | --------------------------- | -------------------------------- | ------------------------------------------------------------------------ |
-| WXT / @wxt-dev/module-react                      | Extension build framework   | MIT                              | https://github.com/wxt-dev/wxt                                           |
-| React / React DOM                                | UI runtime                  | MIT                              | https://github.com/facebook/react                                        |
-| Lucide React                                     | Locally bundled icons       | ISC                              | https://github.com/lucide-icons/lucide                                   |
-| Zod                                              | Runtime boundary validation | MIT                              | https://github.com/colinhacks/zod                                        |
-| Vite / TypeScript                                | Build and language tooling  | MIT / Apache-2.0                 | https://github.com/vitejs/vite / https://github.com/microsoft/TypeScript |
-| Vitest / Testing Library / Playwright / axe-core | Verification tooling        | MIT / MIT / Apache-2.0 / MPL-2.0 | Their official repositories                                              |
+| Project                                                                                                                                                                       | Purpose                     | Declared license | Source                |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | ---------------- | --------------------- |
+| [WXT](https://github.com/wxt-dev/wxt) and [WXT React module](https://github.com/wxt-dev/wxt)                                                                                  | Extension build framework   | MIT              | Official repository   |
+| [React](https://github.com/facebook/react) and React DOM                                                                                                                      | UI runtime                  | MIT              | Official repository   |
+| [Lucide React](https://github.com/lucide-icons/lucide)                                                                                                                        | Locally bundled icons       | ISC              | Official repository   |
+| [Zod](https://github.com/colinhacks/zod)                                                                                                                                      | Runtime boundary validation | MIT              | Official repository   |
+| [Vite](https://github.com/vitejs/vite)                                                                                                                                        | Build tooling               | MIT              | Official repository   |
+| [TypeScript](https://github.com/microsoft/TypeScript)                                                                                                                         | Language tooling            | Apache-2.0       | Official repository   |
+| [Vitest](https://github.com/vitest-dev/vitest)                                                                                                                                | Unit test runner            | MIT              | Official repository   |
+| [Testing Library](https://github.com/testing-library)                                                                                                                         | Component testing           | MIT              | Official repositories |
+| [Playwright](https://github.com/microsoft/playwright)                                                                                                                         | Browser testing             | Apache-2.0       | Official repository   |
+| [axe-core](https://github.com/dequelabs/axe-core)                                                                                                                             | Accessibility checks        | MPL-2.0          | Official repository   |
+| [ESLint](https://github.com/eslint/eslint), [Prettier](https://github.com/prettier/prettier), and [typescript-eslint](https://github.com/typescript-eslint/typescript-eslint) | Linting and formatting      | MIT              | Official repositories |
 
-The moko? brand icon is original project artwork and contains no third-party asset.
-
-Repository-local development skills are not shipped in the extension bundle. Their provenance and licenses are recorded in `docs/development/SKILLS.md`.
+The moko? brand icon is original project artwork. Repository-local development skills are not shipped in the extension bundle; their provenance is recorded in [docs/development/SKILLS.md](docs/development/SKILLS.md).

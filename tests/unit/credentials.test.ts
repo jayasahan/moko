@@ -46,6 +46,38 @@ describe("credential vault", () => {
     expect(persistent.values.size).toBe(0);
   });
 
+  it("isolates session credentials and vault records by provider", async () => {
+    const session = new MemoryStorage();
+    const persistent = new MemoryStorage();
+    const openrouterVault = new CredentialVault({
+      provider: "openrouter",
+      session,
+      persistent,
+    });
+    const geminiVault = new CredentialVault({
+      provider: "gemini",
+      session,
+      persistent,
+    });
+
+    await openrouterVault.saveSession("openrouter-fixture-key");
+    await geminiVault.saveSession("gemini-fixture-key");
+
+    await expect(openrouterVault.getCredential()).resolves.toBe(
+      "openrouter-fixture-key",
+    );
+    await expect(geminiVault.getCredential()).resolves.toBe(
+      "gemini-fixture-key",
+    );
+    await openrouterVault.savePersistent("openrouter-vault-key", passphrase);
+    await geminiVault.savePersistent("gemini-vault-key", passphrase);
+    await expect(openrouterVault.hasPersistentVault()).resolves.toBe(true);
+    await expect(geminiVault.hasPersistentVault()).resolves.toBe(true);
+    await openrouterVault.delete();
+    await expect(geminiVault.getCredential()).resolves.toBe("gemini-vault-key");
+    await expect(geminiVault.hasPersistentVault()).resolves.toBe(true);
+  });
+
   it("ignores invalid session values instead of treating arbitrary storage as a key", async () => {
     const { vault, session } = createVault();
     await session.set("moko.openrouter.session.v1", { key: accessToken });

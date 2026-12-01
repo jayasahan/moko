@@ -2,15 +2,15 @@
 
 ## Does moko? use a real AI service?
 
-v0.2.0 supports OpenRouter when you configure your own API key. Demo mode remains local and makes no provider requests. Automated tests use mocked responses; that is not proof of live provider compatibility.
+v0.2.1 supports Google Gemini and OpenRouter when you configure your own API key. Demo mode remains local and makes no provider requests. Automated tests use mocked responses; that is not proof of live provider compatibility.
 
 ## What leaves my browser?
 
-When you use OpenRouter, prompts and the conversation turns sent for context go to OpenRouter, along with your key for authentication. Model discovery and connection tests also contact OpenRouter. moko? does not read webpages in this version. See [Privacy](PRIVACY.md).
+When you use Gemini or OpenRouter, prompts and conversation turns sent for context go to the selected provider, along with your key for authentication. Model discovery and connection tests also contact that provider. Gemini chat requests use `store:false`, which asks the API not to retain interaction state; it does not prevent the provider from receiving the request. moko? does not read webpages in this version. See [Privacy](PRIVACY.md).
 
 ## Do I need an API key?
 
-No. Continue in demo mode to try the interface without network requests. Real model usage needs your OpenRouter account and may incur charges.
+No. Continue in demo mode to try the interface without network requests. Real model usage needs a Gemini or OpenRouter account and may incur charges. Google's key guidance recommends server-side handling; direct extension use has client-side credential risk.
 
 ## Where are chats stored?
 
@@ -22,7 +22,7 @@ No storage method protects a key from all threats. Session mode uses Chrome sess
 
 ## Can I use selected webpage text?
 
-No. Webpage access and selection capture are outside v0.2.0 scope.
+No. Webpage access and selection capture are outside v0.2.1 scope.
 
 ## Is this open source?
 

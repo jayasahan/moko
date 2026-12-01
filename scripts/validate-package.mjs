@@ -7,6 +7,10 @@ const manifest = JSON.parse(
   await readFile(path.join(output, "manifest.json"), "utf8"),
 );
 const expectedPermissions = ["sidePanel", "storage"];
+const expectedHosts = [
+  "https://openrouter.ai/*",
+  "https://generativelanguage.googleapis.com/*",
+];
 const actualPermissions = [...(manifest.permissions ?? [])].sort();
 
 const failures = [];
@@ -18,15 +22,21 @@ if (
 )
   failures.push(`unexpected permissions: ${actualPermissions.join(", ")}`);
 if (
-  JSON.stringify(manifest.host_permissions ?? []) !==
-  JSON.stringify(["https://openrouter.ai/*"])
+  JSON.stringify([...(manifest.host_permissions ?? [])].sort()) !==
+  JSON.stringify([...expectedHosts].sort())
 )
-  failures.push("only the OpenRouter host permission is expected");
+  failures.push(
+    `unexpected host permissions: ${(manifest.host_permissions ?? []).join(", ")}`,
+  );
 if (manifest.content_scripts?.length)
-  failures.push("content scripts are forbidden in v0.1.0");
+  failures.push("content scripts are outside the current product scope");
 const csp = manifest.content_security_policy?.extension_pages ?? "";
-if (!csp.includes("connect-src 'self' https://openrouter.ai"))
-  failures.push("OpenRouter-only connect-src policy missing");
+if (
+  !csp.includes(
+    "connect-src 'self' https://openrouter.ai https://generativelanguage.googleapis.com",
+  )
+)
+  failures.push("expected provider connect-src origins are missing");
 
 async function files(directory) {
   const entries = await readdir(directory, { withFileTypes: true });

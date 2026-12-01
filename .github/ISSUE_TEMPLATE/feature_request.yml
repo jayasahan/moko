@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest a focused change to moko?
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Avoid including private prompts, provider credentials, or personal data.
+  - type: textarea
+    id: need
+    attributes:
+      label: User need
+      description: What task are you trying to complete?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+    validations:
+      required: true
+  - type: textarea
+    id: privacy
+    attributes:
+      label: Data and privacy considerations
+      description: What new data, permissions, network destinations, or credentials would this require?

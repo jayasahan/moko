@@ -17,8 +17,12 @@ import {
   type ConnectionState,
 } from "../../components/settings/ProviderSetup";
 import { MockProvider } from "../../lib/ai/mock-provider";
+import { GeminiProvider, GeminiProviderError } from "../../lib/ai/gemini";
 import { OpenRouterProvider, ProviderError } from "../../lib/ai/openrouter";
-import { CredentialVault } from "../../lib/security/credentials";
+import {
+  CredentialVault,
+  type CredentialProvider,
+} from "../../lib/security/credentials";
 import { safeCopyText } from "../../lib/security/text";
 import {
   defaultSettings,
@@ -49,7 +53,7 @@ const languages = [
 const welcome: Message = {
   id: "welcome",
   role: "assistant",
-  text: "Ask about anything you are reading. Choose demo mode or connect OpenRouter in settings to use a real AI model.",
+  text: "Ask about anything you are reading. Connect Gemini or OpenRouter in settings, or continue in demo mode.",
   language: "en",
 };
 
@@ -82,6 +86,7 @@ function responseNodes(text: string) {
 }
 
 function explainError(error: unknown): string {
+  if (error instanceof GeminiProviderError) return error.message;
   if (error instanceof ProviderError) {
     if (error.code === "unauthorized")
       return "OpenRouter rejected this key. Check it in Settings, then test the connection again.";
@@ -110,15 +115,27 @@ function explainError(error: unknown): string {
 
 export function App() {
   const mockProvider = useMemo(() => new MockProvider(), []);
-  const vault = useMemo(
-    () =>
-      new CredentialVault({
+  const vaults = useMemo(
+    () => ({
+      gemini: new CredentialVault({
+        provider: "gemini",
         session: storageAdapter(browser.storage.session),
         persistent: storageAdapter(browser.storage.local),
       }),
+      openrouter: new CredentialVault({
+        provider: "openrouter",
+        session: storageAdapter(browser.storage.session),
+        persistent: storageAdapter(browser.storage.local),
+      }),
+    }),
     [],
   );
   const [settings, setSettings] = useState<MokoSettings>(defaultSettings);
+  const activeProvider: CredentialProvider =
+    settings.provider === "openrouter" ? "openrouter" : "gemini";
+  const vault = vaults[activeProvider];
+  const selectedModel = settings.models[activeProvider];
+  const credentialMode = settings.credentialModes[activeProvider];
   const [settingsReady, setSettingsReady] = useState(false);
   const [configured, setConfigured] = useState(false);
   const [locked, setLocked] = useState(false);
@@ -144,20 +161,28 @@ export function App() {
   useEffect(() => {
     void Promise.all([
       loadSettings(),
-      vault.getCredential(),
-      vault.hasPersistentVault(),
-    ]).then(([saved, credential, hasVault]) => {
+      Promise.all([
+        vaults.gemini.getCredential(),
+        vaults.gemini.hasPersistentVault(),
+      ]),
+      Promise.all([
+        vaults.openrouter.getCredential(),
+        vaults.openrouter.hasPersistentVault(),
+      ]),
+    ]).then(([saved, geminiState, openRouterState]) => {
       setSettings(saved);
       setActiveLanguage(saved.language);
+      const [credential, hasVault] =
+        saved.provider === "openrouter" ? openRouterState : geminiState;
       setConfigured(Boolean(credential) || hasVault);
       setLocked(hasVault && !credential);
       setShowSettings(
         !saved.onboardingComplete ||
-          (saved.provider === "openrouter" && hasVault && !credential),
+          (saved.provider !== "demo" && hasVault && !credential),
       );
       setSettingsReady(true);
     });
-  }, [vault]);
+  }, [vaults]);
 
   useEffect(() => {
     const media = matchMedia("(prefers-color-scheme: dark)");
@@ -195,12 +220,18 @@ export function App() {
     }
   }, [streaming]);
 
-  const credential = useCallback(async () => {
-    const key = await vault.getCredential();
-    if (!key)
-      throw new Error("Open Settings and unlock your OpenRouter key first.");
-    return key;
-  }, [vault]);
+  const credential = useCallback(
+    async (provider: CredentialProvider = activeProvider) => {
+      const selectedVault = vaults[provider];
+      const key = await selectedVault.getCredential();
+      if (!key)
+        throw new Error(
+          `Open Settings and unlock your ${provider === "gemini" ? "Gemini" : "OpenRouter"} key first.`,
+        );
+      return key;
+    },
+    [activeProvider, vaults],
+  );
 
   const saveKey = async (
     key: string,
@@ -216,11 +247,10 @@ export function App() {
     setLocked(false);
     setSettings((current) => ({
       ...current,
-      provider: "openrouter",
-      credentialMode: mode,
+      credentialModes: { ...current.credentialModes, [activeProvider]: mode },
     }));
     setConnectionMessage(
-      "Key saved locally. It is sent only to OpenRouter when you test or send a prompt.",
+      `Key saved locally. It is sent only to ${activeProvider === "gemini" ? "Google Gemini" : "OpenRouter"} when you test or send a prompt.`,
     );
   };
 
@@ -229,14 +259,19 @@ export function App() {
     setConnectionMessage("");
     try {
       const key = temporaryKey?.trim() || (await credential());
-      const provider = new OpenRouterProvider(key);
+      const provider =
+        activeProvider === "gemini"
+          ? new GeminiProvider(key)
+          : new OpenRouterProvider(key);
       const found = await provider.listModels(new AbortController().signal);
       setModels(found);
-      setSettings((current) => ({ ...current, provider: "openrouter" }));
       setConnectionState("connected");
       setConnectionMessage(`Connected. ${found.length} models available.`);
-      if (!settings.model && found[0])
-        setSettings((current) => ({ ...current, model: found[0]!.id }));
+      if (!selectedModel && found[0])
+        setSettings((current) => ({
+          ...current,
+          models: { ...current.models, [activeProvider]: found[0]!.id },
+        }));
     } catch (error) {
       setConnectionState("error");
       setConnectionMessage(explainError(error));
@@ -245,7 +280,11 @@ export function App() {
 
   const discoverModels = async () => {
     try {
-      const provider = new OpenRouterProvider(await credential());
+      const key = await credential();
+      const provider =
+        activeProvider === "gemini"
+          ? new GeminiProvider(key)
+          : new OpenRouterProvider(key);
       setModels(await provider.listModels(new AbortController().signal));
       setConnectionMessage("Model list refreshed.");
     } catch (error) {
@@ -312,15 +351,15 @@ export function App() {
               );
           }
         } else {
-          const provider = new OpenRouterProvider(
-            await credential(),
-            fetch,
-            settings.model,
-          );
+          const key = await credential();
+          const provider =
+            settings.provider === "gemini"
+              ? new GeminiProvider(key, fetch, settings.models.gemini)
+              : new OpenRouterProvider(key, fetch, settings.models.openrouter);
           for await (const event of provider.streamConversation(
             {
               requestId,
-              model: settings.model,
+              model: selectedModel,
               messages: [{ role: "system", content: system }, ...history],
             },
             abortController.signal,
@@ -354,7 +393,8 @@ export function App() {
       credential,
       messages,
       mockProvider,
-      settings.model,
+      settings.models,
+      selectedModel,
       settings.provider,
       settings.secondaryLanguage,
       streaming,
@@ -422,11 +462,12 @@ export function App() {
         </header>
         <div className="settings-content">
           <ProviderSetup
+            provider={settings.provider}
             models={models}
-            selectedModel={settings.model}
+            selectedModel={selectedModel}
             primaryLanguage={settings.language}
             secondaryLanguage={settings.secondaryLanguage}
-            credentialMode={settings.credentialMode}
+            credentialMode={credentialMode}
             connectionState={locked ? "error" : connectionState}
             connectionMessage={
               locked
@@ -436,11 +477,33 @@ export function App() {
             configured={configured}
             vaultLocked={locked}
             languages={languages.map(({ id, name }) => ({ id, name }))}
+            onProviderChange={(provider) => {
+              setSettings((current) => ({ ...current, provider }));
+              setConnectionState("idle");
+              setConnectionMessage("");
+              setModels([]);
+              if (provider !== "demo") {
+                const target = vaults[provider];
+                void Promise.all([
+                  target.getCredential(),
+                  target.hasPersistentVault(),
+                ]).then(([savedKey, hasVault]) => {
+                  setConfigured(Boolean(savedKey) || hasVault);
+                  setLocked(hasVault && !savedKey);
+                });
+              } else {
+                setConfigured(false);
+                setLocked(false);
+              }
+            }}
             onSaveKey={saveKey}
             onTestConnection={testConnection}
             onDiscoverModels={discoverModels}
             onModelChange={(model) =>
-              setSettings((current) => ({ ...current, model }))
+              setSettings((current) => ({
+                ...current,
+                models: { ...current.models, [activeProvider]: model },
+              }))
             }
             onPrimaryLanguageChange={(language) => {
               setActiveLanguage(language);
@@ -450,26 +513,27 @@ export function App() {
               setSettings((current) => ({ ...current, secondaryLanguage }))
             }
             onCredentialModeChange={(credentialMode) =>
-              setSettings((current) => ({ ...current, credentialMode }))
+              setSettings((current) => ({
+                ...current,
+                credentialModes: {
+                  ...current.credentialModes,
+                  [activeProvider]: credentialMode,
+                },
+              }))
             }
             onDemoMode={useDemo}
             onDeleteKey={async () => {
               await vault.delete();
               setConfigured(false);
               setLocked(false);
-              setSettings((current) => ({
-                ...current,
-                provider: "demo",
-                model: "",
-              }));
               setConnectionState("idle");
-              setConnectionMessage("Saved key deleted. Demo mode is active.");
+              setConnectionMessage("Saved provider key deleted.");
             }}
             onLockVault={async () => {
               await vault.lock();
               setLocked(true);
               setConnectionMessage(
-                "Vault locked. Unlock it to use OpenRouter again.",
+                `Vault locked. Unlock it to use ${activeProvider === "gemini" ? "Gemini" : "OpenRouter"} again.`,
               );
             }}
             onUnlockVault={async (passphrase) => {
@@ -583,7 +647,7 @@ export function App() {
             <span aria-hidden="true" />
             {settings.provider === "demo"
               ? "DEMO · ZERO NETWORK"
-              : `OPENROUTER · ${settings.model || "MODEL NOT SET"}`}
+              : `${settings.provider === "gemini" ? "GEMINI" : "OPENROUTER"} · ${selectedModel || "MODEL NOT SET"}`}
           </div>
           {settings.provider === "openrouter" ? (
             <p className="transmission-note">
@@ -691,9 +755,7 @@ export function App() {
             }}
             rows={1}
             placeholder="Ask moko? anything…"
-            disabled={
-              streaming || (settings.provider === "openrouter" && locked)
-            }
+            disabled={streaming || (settings.provider !== "demo" && locked)}
           />
           {streaming ? (
             <button
@@ -710,7 +772,7 @@ export function App() {
               className="send-button"
               onClick={() => void generate(input)}
               disabled={
-                !input.trim() || (settings.provider === "openrouter" && locked)
+                !input.trim() || (settings.provider !== "demo" && locked)
               }
               aria-label="Send message"
               type="button"
@@ -724,7 +786,7 @@ export function App() {
             <i />
             {settings.provider === "demo"
               ? "Demo mode · moko? demo"
-              : `OpenRouter · ${settings.model || "choose a model"}`}
+              : `${settings.provider === "gemini" ? "Gemini" : "OpenRouter"} · ${selectedModel || "choose a model"}`}
           </span>
           <button onClick={resetConversation} type="button">
             <Trash2 size={13} /> Clear

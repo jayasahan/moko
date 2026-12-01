@@ -1,6 +1,6 @@
 {
   "name": "moko-browser-assistant",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Your browser. Your AI. Your language.",
   "type": "module",

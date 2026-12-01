@@ -1,0 +1,40 @@
+name: Provider integration proposal
+description: Propose a provider with primary API and security references
+title: "[Provider]: "
+labels: ["provider"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Provider requests can disclose prompts and credentials. Do not include real API keys or private account data.
+  - type: input
+    id: provider
+    attributes:
+      label: Provider and official API documentation
+    validations:
+      required: true
+  - type: textarea
+    id: auth
+    attributes:
+      label: Authentication and browser-client guidance
+      description: Link primary documentation about key handling, browser support, and restrictions.
+    validations:
+      required: true
+  - type: textarea
+    id: protocol
+    attributes:
+      label: Models, streaming, cancellation, and errors
+      description: Link primary API references for each relevant capability.
+    validations:
+      required: true
+  - type: textarea
+    id: privacy
+    attributes:
+      label: Data handling and cost considerations
+      description: Include official privacy, retention, pricing, and terms references where available.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Proposed user-visible scope

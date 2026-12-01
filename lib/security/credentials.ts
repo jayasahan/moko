@@ -1,15 +1,29 @@
 /** The only provider endpoint to which this credential can be applied. */
 export const CREDENTIAL_ENDPOINT = "https://openrouter.ai/api/v1";
+export const GEMINI_CREDENTIAL_ENDPOINT =
+  "https://generativelanguage.googleapis.com/v1beta";
 
-const SESSION_KEY = "moko.openrouter.session.v1";
-const VAULT_KEY = "moko.openrouter.vault.v1";
 const VAULT_VERSION = 1;
 const PBKDF2_ITERATIONS = 310_000;
 const MIN_PASSPHRASE_LENGTH = 8;
 const MAX_SECRET_LENGTH = 16_384;
-const AAD = new TextEncoder().encode(
-  `moko?|openrouter|${CREDENTIAL_ENDPOINT}|v${VAULT_VERSION}`,
-);
+export type CredentialProvider = "openrouter" | "gemini";
+
+const credentialScopes: Record<
+  CredentialProvider,
+  Readonly<{ endpoint: string; sessionKey: string; vaultKey: string }>
+> = {
+  openrouter: {
+    endpoint: CREDENTIAL_ENDPOINT,
+    sessionKey: "moko.openrouter.session.v1",
+    vaultKey: "moko.openrouter.vault.v1",
+  },
+  gemini: {
+    endpoint: GEMINI_CREDENTIAL_ENDPOINT,
+    sessionKey: "moko.gemini.session.v1",
+    vaultKey: "moko.gemini.vault.v1",
+  },
+};
 
 export interface CredentialStorage {
   get(key: string): Promise<unknown>;
@@ -18,6 +32,7 @@ export interface CredentialStorage {
 }
 
 export type CredentialVaultDependencies = Readonly<{
+  provider?: CredentialProvider;
   session: CredentialStorage;
   persistent: CredentialStorage;
   crypto?: Crypto;
@@ -25,8 +40,8 @@ export type CredentialVaultDependencies = Readonly<{
 
 type VaultRecord = Readonly<{
   version: 1;
-  provider: "openrouter";
-  endpoint: typeof CREDENTIAL_ENDPOINT;
+  provider: CredentialProvider;
+  endpoint: string;
   iterations: number;
   salt: string;
   iv: string;
@@ -49,11 +64,15 @@ export class CredentialVault {
   private readonly session: CredentialStorage;
   private readonly persistent: CredentialStorage;
   private readonly cryptoImpl: Crypto;
+  private readonly provider: CredentialProvider;
+  private readonly scope: (typeof credentialScopes)[CredentialProvider];
   private unlockedCredential: string | null = null;
 
   constructor(dependencies: CredentialVaultDependencies) {
     this.session = dependencies.session;
     this.persistent = dependencies.persistent;
+    this.provider = dependencies.provider ?? "openrouter";
+    this.scope = credentialScopes[this.provider];
     this.cryptoImpl = dependencies.crypto ?? globalThis.crypto;
     if (!this.cryptoImpl?.subtle) {
       throw new Error("WebCrypto is required for credential storage");
@@ -62,8 +81,8 @@ export class CredentialVault {
 
   async saveSession(apiKey: string): Promise<void> {
     const credential = validateCredential(apiKey);
-    await this.persistent.remove(VAULT_KEY);
-    await this.session.set(SESSION_KEY, credential);
+    await this.persistent.remove(this.scope.vaultKey);
+    await this.session.set(this.scope.sessionKey, credential);
     this.unlockedCredential = null;
   }
 
@@ -77,7 +96,7 @@ export class CredentialVault {
       {
         name: "AES-GCM",
         iv: asArrayBuffer(iv),
-        additionalData: asArrayBuffer(AAD),
+        additionalData: asArrayBuffer(this.additionalData()),
       },
       key,
       asArrayBuffer(new TextEncoder().encode(credential)),
@@ -85,22 +104,26 @@ export class CredentialVault {
 
     const record: VaultRecord = {
       version: VAULT_VERSION,
-      provider: "openrouter",
-      endpoint: CREDENTIAL_ENDPOINT,
+      provider: this.provider,
+      endpoint: this.scope.endpoint,
       iterations: PBKDF2_ITERATIONS,
       salt: encode(salt),
       iv: encode(iv),
       ciphertext: encode(new Uint8Array(ciphertext)),
     };
-    await this.session.remove(SESSION_KEY);
-    await this.persistent.set(VAULT_KEY, record);
+    await this.session.remove(this.scope.sessionKey);
+    await this.persistent.set(this.scope.vaultKey, record);
     this.unlockedCredential = credential;
   }
 
   async unlock(passphrase: string): Promise<void> {
     try {
       validatePassphrase(passphrase);
-      const record = parseRecord(await this.persistent.get(VAULT_KEY));
+      const record = parseRecord(
+        await this.persistent.get(this.scope.vaultKey),
+        this.provider,
+        this.scope.endpoint,
+      );
       const key = await deriveKey(
         this.cryptoImpl,
         passphrase,
@@ -111,7 +134,7 @@ export class CredentialVault {
         {
           name: "AES-GCM",
           iv: asArrayBuffer(decode(record.iv)),
-          additionalData: asArrayBuffer(AAD),
+          additionalData: asArrayBuffer(this.additionalData()),
         },
         key,
         asArrayBuffer(decode(record.ciphertext)),
@@ -127,7 +150,7 @@ export class CredentialVault {
 
   async getCredential(): Promise<string | null> {
     if (this.unlockedCredential !== null) return this.unlockedCredential;
-    const value = await this.session.get(SESSION_KEY);
+    const value = await this.session.get(this.scope.sessionKey);
     try {
       return typeof value === "string" ? validateCredential(value) : null;
     } catch {
@@ -136,20 +159,30 @@ export class CredentialVault {
   }
 
   async hasPersistentVault(): Promise<boolean> {
-    return isVaultRecord(await this.persistent.get(VAULT_KEY));
+    return isVaultRecord(
+      await this.persistent.get(this.scope.vaultKey),
+      this.provider,
+      this.scope.endpoint,
+    );
   }
 
   async lock(): Promise<void> {
     this.unlockedCredential = null;
-    await this.session.remove(SESSION_KEY);
+    await this.session.remove(this.scope.sessionKey);
   }
 
   async delete(): Promise<void> {
     this.unlockedCredential = null;
     await Promise.all([
-      this.session.remove(SESSION_KEY),
-      this.persistent.remove(VAULT_KEY),
+      this.session.remove(this.scope.sessionKey),
+      this.persistent.remove(this.scope.vaultKey),
     ]);
+  }
+
+  private additionalData(): Uint8Array {
+    return new TextEncoder().encode(
+      `moko?|${this.provider}|${this.scope.endpoint}|v${VAULT_VERSION}`,
+    );
   }
 }
 
@@ -199,18 +232,27 @@ async function deriveKey(
   );
 }
 
-function parseRecord(value: unknown): VaultRecord {
-  if (!isVaultRecord(value)) throw new Error("Invalid vault record");
+function parseRecord(
+  value: unknown,
+  provider: CredentialProvider,
+  endpoint: string,
+): VaultRecord {
+  if (!isVaultRecord(value, provider, endpoint))
+    throw new Error("Invalid vault record");
   return value;
 }
 
-function isVaultRecord(value: unknown): value is VaultRecord {
+function isVaultRecord(
+  value: unknown,
+  provider: CredentialProvider,
+  endpoint: string,
+): value is VaultRecord {
   if (typeof value !== "object" || value === null) return false;
   const record = value as Partial<VaultRecord>;
   return (
     record.version === VAULT_VERSION &&
-    record.provider === "openrouter" &&
-    record.endpoint === CREDENTIAL_ENDPOINT &&
+    record.provider === provider &&
+    record.endpoint === endpoint &&
     record.iterations === PBKDF2_ITERATIONS &&
     isCanonicalBase64(record.salt, 16, 16) &&
     isCanonicalBase64(record.iv, 12, 12) &&
