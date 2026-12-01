@@ -12,6 +12,14 @@ import { storageGetMock, storageSetMock } from "../setup";
 
 const settingsKey = "moko.settings.v1";
 
+async function continueInDemo() {
+  await screen.findByRole("heading", { name: "Make moko? yours." });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Continue in demo mode" }),
+  );
+  await screen.findByRole("button", { name: "Send message" });
+}
+
 describe("side panel app", () => {
   beforeEach(() => {
     storageGetMock.mockReset();
@@ -20,8 +28,12 @@ describe("side panel app", () => {
     storageSetMock.mockResolvedValue(undefined);
   });
 
-  it("communicates demo privacy state and supports language switching", () => {
+  it("offers first-run onboarding, demo mode and response language switching", async () => {
     render(<App />);
+    expect(
+      await screen.findByRole("heading", { name: "Make moko? yours." }),
+    ).toBeInTheDocument();
+    await continueInDemo();
     expect(screen.getByText(/zero network/i)).toBeInTheDocument();
     fireEvent.click(
       screen.getByRole("button", { name: "Response language: English" }),
@@ -32,8 +44,9 @@ describe("side panel app", () => {
     ).toBeInTheDocument();
   });
 
-  it("has no detectable serious accessibility violations", async () => {
+  it("has no detectable serious accessibility violations in onboarding", async () => {
     const { container } = render(<App />);
+    await screen.findByRole("heading", { name: "Make moko? yours." });
     const results = await axe.run(container, {
       rules: { "color-contrast": { enabled: false } },
     });
@@ -45,8 +58,9 @@ describe("side panel app", () => {
     ).toEqual([]);
   });
 
-  it("streams and stops a response", async () => {
+  it("streams and stops a demo response", async () => {
     render(<App />);
+    await continueInDemo();
     const input = screen.getByLabelText("Message moko?");
     fireEvent.change(input, { target: { value: "Explain context" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
@@ -67,40 +81,45 @@ describe("side panel app", () => {
         resolveSettings = resolve;
       }),
     );
-
     render(<App />);
     expect(storageSetMock).not.toHaveBeenCalled();
-
     resolveSettings?.({ [settingsKey]: { theme: "dark", language: "si" } });
     await waitFor(() =>
       expect(storageSetMock).toHaveBeenCalledWith({
-        [settingsKey]: { theme: "dark", language: "si" },
+        [settingsKey]: {
+          theme: "dark",
+          language: "si",
+          secondaryLanguage: "",
+          provider: "demo",
+          model: "",
+          credentialMode: "session",
+          onboardingComplete: false,
+        },
       }),
     );
   });
 
-  it("keeps the quick response-language choice session-only", async () => {
+  it("keeps quick response-language selection session-only", async () => {
     render(<App />);
+    await continueInDemo();
     await waitFor(() => expect(storageSetMock).toHaveBeenCalled());
     storageSetMock.mockClear();
-
     fireEvent.click(
       screen.getByRole("button", { name: "Response language: English" }),
     );
     fireEvent.click(screen.getByRole("menuitemradio", { name: "தமிழ்" }));
-
     expect(
       screen.getByRole("button", { name: "Response language: தமிழ்" }),
     ).toBeInTheDocument();
     expect(storageSetMock).not.toHaveBeenCalled();
   });
 
-  it("does not submit while an input method is composing text", () => {
+  it("does not submit while an input method is composing text", async () => {
     render(<App />);
+    await continueInDemo();
     const input = screen.getByLabelText("Message moko?");
     fireEvent.change(input, { target: { value: "தமிழ்" } });
     fireEvent.keyDown(input, { key: "Enter", isComposing: true });
-
     expect(document.querySelector(".message.user")).toBeNull();
     expect(input).toHaveValue("தமிழ்");
   });

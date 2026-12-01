@@ -8,6 +8,9 @@ afterEach(() => {
 
 export const storageGetMock = vi.fn(() => Promise.resolve({}));
 export const storageSetMock = vi.fn(() => Promise.resolve());
+export const sessionGetMock = vi.fn(() => Promise.resolve({}));
+export const sessionSetMock = vi.fn(() => Promise.resolve());
+export const storageRemoveMock = vi.fn(() => Promise.resolve());
 
 Object.defineProperty(globalThis, "browser", {
   configurable: true,
@@ -16,6 +19,13 @@ Object.defineProperty(globalThis, "browser", {
       local: {
         get: storageGetMock,
         set: storageSetMock,
+        remove: storageRemoveMock,
+        setAccessLevel: vi.fn(() => Promise.resolve()),
+      },
+      session: {
+        get: sessionGetMock,
+        set: sessionSetMock,
+        remove: storageRemoveMock,
         setAccessLevel: vi.fn(() => Promise.resolve()),
       },
     },

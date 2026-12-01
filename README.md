@@ -2,21 +2,23 @@
 
 **Your browser. Your AI. Your language.**
 
-moko? is a privacy-conscious multilingual browser assistant for user-initiated explanations beside the page you are reading. Version 0.1.0 is a design-and-architecture preview: it provides a native Chrome side panel, responsive light/dark UI, English/Sinhala/Tamil response selection, and a streaming local demo conversation. It does not read webpages, accept credentials, call AI providers, or send network requests.
+moko? is a privacy-conscious browser assistant for user-initiated explanations and follow-up help. Version 0.2.0 adds an OpenRouter connection alongside a zero-network demo mode. The extension does not read webpages in this release.
 
-## Try v0.1.0
+## Install the development build
 
 1. Install Node.js 22.12+ and pnpm 12.25.0.
 2. Run `pnpm install`, `pnpm build`, then `pnpm zip`.
-3. Open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select `.output/chrome-mv3`.
-4. Select the moko? toolbar icon to open the native side panel.
+3. In Chrome, open `chrome://extensions`, enable Developer mode, and choose **Load unpacked** with `.output/chrome-mv3`.
+4. Open moko? from the toolbar. Choose demo mode or configure your own OpenRouter key and model in Settings.
 
-See [Getting started](docs/GETTING_STARTED.md), [architecture](docs/ARCHITECTURE.md), [privacy](docs/PRIVACY.md), and the [v0.1.0 report](docs/releases/v0.1.0.md).
+OpenRouter mode sends your prompt and conversation context to OpenRouter and uses your OpenRouter account for billing. Read [Privacy](docs/PRIVACY.md), [Getting started](docs/GETTING_STARTED.md), and [Provider configuration](docs/PROVIDERS.md) before connecting. Demo mode sends no provider requests.
 
 ## Development
 
-Run `pnpm quality` for formatting, linting, type checking, unit tests, and a production build. Browser verification uses `pnpm test:e2e` after `pnpm build` and requires locally installed Chrome.
+Run `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build`. Run `pnpm test:e2e` for the unpacked-extension browser test when local Chrome is available. Verify package output separately; these checks do not establish live API compatibility.
+
+See [architecture](docs/ARCHITECTURE.md), [threat model](docs/THREAT_MODEL.md), and [v0.2.0 release report](docs/releases/v0.2.0.md). The v0.2.0 report records evidence and limitations as checks are completed.
 
 ## License status
 
-The intended license is PolyForm Noncommercial 1.0.0, a source-available noncommercial license, not an OSI-approved open-source license. The copyright-holder identity is intentionally a placeholder and the product owner must confirm the final decision before public release.
+The repository currently contains a PolyForm Noncommercial 1.0.0 license. It is source-available and restricts commercial use; it is not an OSI-approved open-source license. Confirm rights and copyright details before redistribution.

@@ -17,13 +17,16 @@ if (
   JSON.stringify([...expectedPermissions].sort())
 )
   failures.push(`unexpected permissions: ${actualPermissions.join(", ")}`);
-if (manifest.host_permissions?.length)
-  failures.push("host permissions are forbidden in v0.1.0");
+if (
+  JSON.stringify(manifest.host_permissions ?? []) !==
+  JSON.stringify(["https://openrouter.ai/*"])
+)
+  failures.push("only the OpenRouter host permission is expected");
 if (manifest.content_scripts?.length)
   failures.push("content scripts are forbidden in v0.1.0");
 const csp = manifest.content_security_policy?.extension_pages ?? "";
-if (!csp.includes("connect-src 'none'"))
-  failures.push("zero-network connect-src policy missing");
+if (!csp.includes("connect-src 'self' https://openrouter.ai"))
+  failures.push("OpenRouter-only connect-src policy missing");
 
 async function files(directory) {
   const entries = await readdir(directory, { withFileTypes: true });

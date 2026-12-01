@@ -6,12 +6,19 @@ import {
   Plus,
   RotateCcw,
   Send,
+  Settings2,
   Square,
   Sun,
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ProviderSetup,
+  type ConnectionState,
+} from "../../components/settings/ProviderSetup";
 import { MockProvider } from "../../lib/ai/mock-provider";
+import { OpenRouterProvider, ProviderError } from "../../lib/ai/openrouter";
+import { CredentialVault } from "../../lib/security/credentials";
 import { safeCopyText } from "../../lib/security/text";
 import {
   defaultSettings,
@@ -24,34 +31,105 @@ type Message = Readonly<{
   id: string;
   role: "user" | "assistant";
   text: string;
-  language?: MokoSettings["language"];
+  language?: string;
   replyTo?: string;
 }>;
 
 const languages = [
-  { id: "en", label: "English", short: "EN" },
-  { id: "si", label: "සිංහල", short: "සිං" },
-  { id: "ta", label: "தமிழ்", short: "த" },
+  { id: "en", name: "English", short: "EN" },
+  { id: "si", name: "සිංහල", short: "සිං" },
+  { id: "ta", name: "தமிழ்", short: "த" },
+  { id: "es", name: "Español", short: "ES" },
+  { id: "fr", name: "Français", short: "FR" },
+  { id: "de", name: "Deutsch", short: "DE" },
+  { id: "ar", name: "العربية", short: "AR" },
+  { id: "ja", name: "日本語", short: "JA" },
 ] as const;
 
 const welcome: Message = {
   id: "welcome",
   role: "assistant",
-  text: "Ask about anything you are reading. This foundation build uses a local demo response and sends nothing to the internet.",
+  text: "Ask about anything you are reading. Choose demo mode or connect OpenRouter in settings to use a real AI model.",
   language: "en",
 };
+
+const storageAdapter = (area: typeof browser.storage.local) => ({
+  get: async (key: string) => (await area.get(key))[key],
+  set: async (key: string, value: unknown) => area.set({ [key]: value }),
+  remove: async (key: string) => area.remove(key),
+});
 
 function resolvedTheme(theme: MokoSettings["theme"]): "light" | "dark" {
   if (theme !== "system") return theme;
   return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
+function responseNodes(text: string) {
+  return text
+    .split(/(```[\s\S]*?```)/g)
+    .filter(Boolean)
+    .map((part, index) => {
+      if (part.startsWith("```") && part.endsWith("```")) {
+        const lines = part.slice(3, -3).replace(/^\w+\r?\n/, "");
+        return (
+          <pre className="response-code" key={index}>
+            <code>{lines}</code>
+          </pre>
+        );
+      }
+      return <span key={index}>{part}</span>;
+    });
+}
+
+function explainError(error: unknown): string {
+  if (error instanceof ProviderError) {
+    if (error.code === "unauthorized")
+      return "OpenRouter rejected this key. Check it in Settings, then test the connection again.";
+    if (error.code === "rate_limited")
+      return "OpenRouter rate limited this request. Wait briefly, then retry.";
+    if (error.code === "unavailable")
+      return "OpenRouter is temporarily unavailable. Check its status page and retry later.";
+    if (error.code === "insufficient_credits")
+      return "Your OpenRouter account needs credits or the key's spending limit has been reached. Check billing before retrying.";
+    if (error.code === "unsupported_model")
+      return "This model is unavailable for your account. Choose a different model in Settings.";
+    if (error.code === "timed_out")
+      return "OpenRouter did not respond in time. Check your connection and retry.";
+    if (error.code === "interrupted_stream")
+      return "The response ended before completion. Retry to create a new response request.";
+    if (error.code === "invalid_request")
+      return "The selected model or conversation is not valid. Choose another model in Settings.";
+    if (error.code === "network_error")
+      return "Could not reach OpenRouter. Check your internet connection and try again.";
+    if (error.code === "invalid_response")
+      return "OpenRouter returned an unexpected response. Try again or choose another model.";
+    return "The provider could not complete the request. Check your model access and account credits.";
+  }
+  return "The response was interrupted. Check your connection and retry.";
+}
+
 export function App() {
-  const provider = useMemo(() => new MockProvider(), []);
+  const mockProvider = useMemo(() => new MockProvider(), []);
+  const vault = useMemo(
+    () =>
+      new CredentialVault({
+        session: storageAdapter(browser.storage.session),
+        persistent: storageAdapter(browser.storage.local),
+      }),
+    [],
+  );
   const [settings, setSettings] = useState<MokoSettings>(defaultSettings);
   const [settingsReady, setSettingsReady] = useState(false);
-  const [activeLanguage, setActiveLanguage] =
-    useState<MokoSettings["language"]>("en");
+  const [configured, setConfigured] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [connectionState, setConnectionState] =
+    useState<ConnectionState>("idle");
+  const [connectionMessage, setConnectionMessage] = useState("");
+  const [models, setModels] = useState<
+    readonly { id: string; label: string }[]
+  >([]);
+  const [showSettings, setShowSettings] = useState(false);
+  const [activeLanguage, setActiveLanguage] = useState("en");
   const [messages, setMessages] = useState<readonly Message[]>([welcome]);
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
@@ -64,12 +142,22 @@ export function App() {
   const wasStreaming = useRef(false);
 
   useEffect(() => {
-    void loadSettings().then((storedSettings) => {
-      setSettings(storedSettings);
-      setActiveLanguage(storedSettings.language);
+    void Promise.all([
+      loadSettings(),
+      vault.getCredential(),
+      vault.hasPersistentVault(),
+    ]).then(([saved, credential, hasVault]) => {
+      setSettings(saved);
+      setActiveLanguage(saved.language);
+      setConfigured(Boolean(credential) || hasVault);
+      setLocked(hasVault && !credential);
+      setShowSettings(
+        !saved.onboardingComplete ||
+          (saved.provider === "openrouter" && hasVault && !credential),
+      );
       setSettingsReady(true);
     });
-  }, []);
+  }, [vault]);
 
   useEffect(() => {
     const media = matchMedia("(prefers-color-scheme: dark)");
@@ -107,12 +195,92 @@ export function App() {
     }
   }, [streaming]);
 
+  const credential = useCallback(async () => {
+    const key = await vault.getCredential();
+    if (!key)
+      throw new Error("Open Settings and unlock your OpenRouter key first.");
+    return key;
+  }, [vault]);
+
+  const saveKey = async (
+    key: string,
+    mode: "session" | "vault",
+    passphrase?: string,
+  ) => {
+    if (mode === "vault") {
+      if (!passphrase)
+        throw new Error("Enter a vault passphrase of at least 8 characters.");
+      await vault.savePersistent(key, passphrase);
+    } else await vault.saveSession(key);
+    setConfigured(true);
+    setLocked(false);
+    setSettings((current) => ({
+      ...current,
+      provider: "openrouter",
+      credentialMode: mode,
+    }));
+    setConnectionMessage(
+      "Key saved locally. It is sent only to OpenRouter when you test or send a prompt.",
+    );
+  };
+
+  const testConnection = async (temporaryKey?: string) => {
+    setConnectionState("testing");
+    setConnectionMessage("");
+    try {
+      const key = temporaryKey?.trim() || (await credential());
+      const provider = new OpenRouterProvider(key);
+      const found = await provider.listModels(new AbortController().signal);
+      setModels(found);
+      setSettings((current) => ({ ...current, provider: "openrouter" }));
+      setConnectionState("connected");
+      setConnectionMessage(`Connected. ${found.length} models available.`);
+      if (!settings.model && found[0])
+        setSettings((current) => ({ ...current, model: found[0]!.id }));
+    } catch (error) {
+      setConnectionState("error");
+      setConnectionMessage(explainError(error));
+    }
+  };
+
+  const discoverModels = async () => {
+    try {
+      const provider = new OpenRouterProvider(await credential());
+      setModels(await provider.listModels(new AbortController().signal));
+      setConnectionMessage("Model list refreshed.");
+    } catch (error) {
+      setConnectionState("error");
+      setConnectionMessage(explainError(error));
+    }
+  };
+
   const generate = useCallback(
-    async (prompt: string) => {
+    async (prompt: string, forcedLanguage?: string, regenerateId?: string) => {
       const cleaned = prompt.trim();
       if (!cleaned || streaming) return;
+      const language = forcedLanguage ?? activeLanguage;
       const requestId = crypto.randomUUID();
       const assistantId = crypto.randomUUID();
+      const regenerated = messages.find(
+        (message) => message.id === regenerateId,
+      );
+      const history: { role: "user" | "assistant"; content: string }[] =
+        messages
+          .filter(
+            (message) =>
+              message.id !== "welcome" &&
+              message.text &&
+              message.id !== regenerateId &&
+              message.id !== regenerated?.replyTo,
+          )
+          .map((message) => ({ role: message.role, content: message.text }));
+      history.push({ role: "user", content: cleaned });
+      const languageName =
+        languages.find((item) => item.id === language)?.name ?? language;
+      const secondaryName = languages.find(
+        (item) => item.id === settings.secondaryLanguage,
+      )?.name;
+      const system = `Explain clearly and naturally in ${languageName}. Preserve the meaning and do not translate word-for-word.${secondaryName ? ` The user also has ${secondaryName} available as a response language.` : ""}`;
       setMessages((current) => [
         ...current,
         { id: requestId, role: "user", text: cleaned },
@@ -120,7 +288,7 @@ export function App() {
           id: assistantId,
           role: "assistant",
           text: "",
-          language: activeLanguage,
+          language,
           replyTo: requestId,
         },
       ]);
@@ -129,42 +297,71 @@ export function App() {
       const abortController = new AbortController();
       controller.current = abortController;
       try {
-        for await (const event of provider.stream(
-          { requestId, prompt: cleaned, language: activeLanguage },
-          abortController.signal,
-        )) {
-          if (event.type === "delta") {
-            setMessages((current) =>
-              current.map((message) =>
-                message.id === assistantId
-                  ? { ...message, text: message.text + event.text }
-                  : message,
-              ),
-            );
+        if (settings.provider === "demo") {
+          for await (const event of mockProvider.stream(
+            { requestId, prompt: cleaned, language },
+            abortController.signal,
+          )) {
+            if (event.type === "delta")
+              setMessages((current) =>
+                current.map((item) =>
+                  item.id === assistantId
+                    ? { ...item, text: item.text + event.text }
+                    : item,
+                ),
+              );
+          }
+        } else {
+          const provider = new OpenRouterProvider(
+            await credential(),
+            fetch,
+            settings.model,
+          );
+          for await (const event of provider.streamConversation(
+            {
+              requestId,
+              model: settings.model,
+              messages: [{ role: "system", content: system }, ...history],
+            },
+            abortController.signal,
+          )) {
+            if (event.type === "delta")
+              setMessages((current) =>
+                current.map((item) =>
+                  item.id === assistantId
+                    ? { ...item, text: item.text + event.text }
+                    : item,
+                ),
+              );
           }
         }
       } catch (error) {
-        if (!(error instanceof DOMException && error.name === "AbortError")) {
+        if (!(error instanceof DOMException && error.name === "AbortError"))
           setMessages((current) =>
-            current.map((message) =>
-              message.id === assistantId
-                ? {
-                    ...message,
-                    text: "The demo response could not be generated. Please retry.",
-                  }
-                : message,
+            current.map((item) =>
+              item.id === assistantId
+                ? { ...item, text: explainError(error) }
+                : item,
             ),
           );
-        }
       } finally {
         controller.current = null;
         setStreaming(false);
       }
     },
-    [activeLanguage, provider, streaming],
+    [
+      activeLanguage,
+      credential,
+      messages,
+      mockProvider,
+      settings.model,
+      settings.provider,
+      settings.secondaryLanguage,
+      streaming,
+    ],
   );
 
-  const cycleTheme = () => {
+  const cycleTheme = () =>
     setSettings((current) => ({
       ...current,
       theme:
@@ -174,25 +371,130 @@ export function App() {
             ? "system"
             : "light",
     }));
-  };
-
   const copy = async (message: Message) => {
     await navigator.clipboard.writeText(safeCopyText(message.text));
     setCopied(message.id);
     window.setTimeout(() => setCopied(null), 1200);
   };
-
   const resetConversation = () => {
     controller.current?.abort();
     setMessages([welcome]);
   };
-
-  const retry = (message: Message) => {
-    const prompt = messages.find(
-      (candidate) => candidate.id === message.replyTo,
-    );
-    if (prompt) void generate(prompt.text);
+  const useDemo = () => {
+    setSettings((current) => ({
+      ...current,
+      provider: "demo",
+      onboardingComplete: true,
+    }));
+    setShowSettings(false);
   };
+  const finishSetup = () => {
+    setSettings((current) => ({ ...current, onboardingComplete: true }));
+    setShowSettings(false);
+  };
+
+  if (!settingsReady)
+    return (
+      <main className="shell" aria-busy="true">
+        <p className="loading-label">Loading moko?</p>
+      </main>
+    );
+
+  if (showSettings)
+    return (
+      <main className="shell settings-shell">
+        <header className="topbar">
+          <span />
+          <a className="brand" href="#conversation">
+            moko<span>?</span>
+          </a>
+          <button
+            className="icon-button"
+            onClick={cycleTheme}
+            aria-label={`Theme: ${settings.theme}`}
+          >
+            {resolvedTheme(settings.theme) === "dark" ? (
+              <Moon size={18} />
+            ) : (
+              <Sun size={18} />
+            )}
+          </button>
+        </header>
+        <div className="settings-content">
+          <ProviderSetup
+            models={models}
+            selectedModel={settings.model}
+            primaryLanguage={settings.language}
+            secondaryLanguage={settings.secondaryLanguage}
+            credentialMode={settings.credentialMode}
+            connectionState={locked ? "error" : connectionState}
+            connectionMessage={
+              locked
+                ? "Vault locked. Unlock it to continue using the saved key."
+                : connectionMessage
+            }
+            configured={configured}
+            vaultLocked={locked}
+            languages={languages.map(({ id, name }) => ({ id, name }))}
+            onSaveKey={saveKey}
+            onTestConnection={testConnection}
+            onDiscoverModels={discoverModels}
+            onModelChange={(model) =>
+              setSettings((current) => ({ ...current, model }))
+            }
+            onPrimaryLanguageChange={(language) => {
+              setActiveLanguage(language);
+              setSettings((current) => ({ ...current, language }));
+            }}
+            onSecondaryLanguageChange={(secondaryLanguage) =>
+              setSettings((current) => ({ ...current, secondaryLanguage }))
+            }
+            onCredentialModeChange={(credentialMode) =>
+              setSettings((current) => ({ ...current, credentialMode }))
+            }
+            onDemoMode={useDemo}
+            onDeleteKey={async () => {
+              await vault.delete();
+              setConfigured(false);
+              setLocked(false);
+              setSettings((current) => ({
+                ...current,
+                provider: "demo",
+                model: "",
+              }));
+              setConnectionState("idle");
+              setConnectionMessage("Saved key deleted. Demo mode is active.");
+            }}
+            onLockVault={async () => {
+              await vault.lock();
+              setLocked(true);
+              setConnectionMessage(
+                "Vault locked. Unlock it to use OpenRouter again.",
+              );
+            }}
+            onUnlockVault={async (passphrase) => {
+              await vault.unlock(passphrase);
+              setLocked(false);
+              setConnectionMessage(
+                "Vault unlocked for this extension session.",
+              );
+            }}
+          />
+          {settings.onboardingComplete ? (
+            <button
+              className="setup-button secondary"
+              onClick={() => setShowSettings(false)}
+            >
+              Back to conversation
+            </button>
+          ) : configured && !locked && connectionState === "connected" ? (
+            <button className="setup-button" onClick={finishSetup}>
+              Start using moko?
+            </button>
+          ) : null}
+        </div>
+      </main>
+    );
 
   return (
     <main className="shell">
@@ -202,6 +504,13 @@ export function App() {
           moko<span>?</span>
         </a>
         <div className="topbar-actions">
+          <button
+            className="icon-button"
+            onClick={() => setShowSettings(true)}
+            aria-label="Settings"
+          >
+            <Settings2 size={18} />
+          </button>
           <button
             className="icon-button"
             onClick={cycleTheme}
@@ -215,7 +524,6 @@ export function App() {
           </button>
         </div>
       </header>
-
       <section className="utility-row" aria-label="Conversation controls">
         <button className="new-chat" onClick={resetConversation} type="button">
           <Plus size={15} /> New conversation
@@ -226,7 +534,7 @@ export function App() {
             onClick={() => setShowLanguages((value) => !value)}
             aria-expanded={showLanguages}
             aria-haspopup="menu"
-            aria-label={`Response language: ${languages.find((language) => language.id === activeLanguage)?.label}`}
+            aria-label={`Response language: ${languages.find((language) => language.id === activeLanguage)?.name}`}
             type="button"
           >
             <Globe2 size={15} />
@@ -252,7 +560,7 @@ export function App() {
                   }}
                   type="button"
                 >
-                  <span>{language.label}</span>
+                  <span>{language.name}</span>
                   {activeLanguage === language.id ? <Check size={14} /> : null}
                 </button>
               ))}
@@ -260,7 +568,6 @@ export function App() {
           ) : null}
         </div>
       </section>
-
       <section id="conversation" className="conversation" aria-busy={streaming}>
         <div className="intro">
           <p className="eyebrow">READ WITH CLARITY</p>
@@ -273,27 +580,39 @@ export function App() {
           </h1>
           <p>Private-by-design explanations, right beside the page.</p>
           <div className="privacy-chip">
-            <span aria-hidden="true" /> DEMO · ZERO NETWORK
+            <span aria-hidden="true" />
+            {settings.provider === "demo"
+              ? "DEMO · ZERO NETWORK"
+              : `OPENROUTER · ${settings.model || "MODEL NOT SET"}`}
           </div>
+          {settings.provider === "openrouter" ? (
+            <p className="transmission-note">
+              When you send a message, its text and conversation history go to
+              OpenRouter and the selected model.
+            </p>
+          ) : null}
         </div>
-
         <div className="messages">
           {messages.map((message) => (
             <article className={`message ${message.role}`} key={message.id}>
               <div className="message-label">
                 {message.role === "assistant" ? "moko?" : "YOU"}
               </div>
-              <p
+              <div
+                className="message-content"
                 lang={
                   message.role === "assistant" ? message.language : undefined
                 }
+                dir="auto"
               >
-                {message.text || (
+                {message.text ? (
+                  responseNodes(message.text)
+                ) : (
                   <span className="typing" aria-hidden="true">
                     ● ● ●
                   </span>
                 )}
-              </p>
+              </div>
               {message.role === "assistant" &&
               message.id !== "welcome" &&
               message.text ? (
@@ -307,12 +626,42 @@ export function App() {
                     {copied === message.id ? "Copied" : "Copy"}
                   </button>
                   <button
-                    onClick={() => retry(message)}
+                    onClick={() => {
+                      const prior = messages.find(
+                        (item) => item.id === message.replyTo,
+                      );
+                      if (prior)
+                        void generate(prior.text, undefined, message.id);
+                    }}
                     disabled={streaming}
                     type="button"
                   >
-                    <RotateCcw size={14} /> Retry
+                    <RotateCcw size={14} /> Regenerate
                   </button>
+                  {settings.secondaryLanguage ? (
+                    <button
+                      onClick={() => {
+                        const prior = messages.find(
+                          (item) => item.id === message.replyTo,
+                        );
+                        if (prior)
+                          void generate(
+                            prior.text,
+                            settings.secondaryLanguage,
+                            message.id,
+                          );
+                      }}
+                      disabled={streaming}
+                      type="button"
+                    >
+                      In{" "}
+                      {
+                        languages.find(
+                          (item) => item.id === settings.secondaryLanguage,
+                        )?.name
+                      }
+                    </button>
+                  ) : null}
                 </div>
               ) : null}
             </article>
@@ -320,7 +669,6 @@ export function App() {
           <div ref={endRef} />
         </div>
       </section>
-
       <footer className="composer-wrap">
         <div className="composer">
           <label htmlFor="prompt" className="sr-only">
@@ -343,7 +691,9 @@ export function App() {
             }}
             rows={1}
             placeholder="Ask moko? anything…"
-            disabled={streaming}
+            disabled={
+              streaming || (settings.provider === "openrouter" && locked)
+            }
           />
           {streaming ? (
             <button
@@ -359,7 +709,9 @@ export function App() {
             <button
               className="send-button"
               onClick={() => void generate(input)}
-              disabled={!input.trim()}
+              disabled={
+                !input.trim() || (settings.provider === "openrouter" && locked)
+              }
               aria-label="Send message"
               type="button"
             >
@@ -369,7 +721,10 @@ export function App() {
         </div>
         <div className="composer-meta">
           <span>
-            <i /> Demo mode · moko? demo
+            <i />
+            {settings.provider === "demo"
+              ? "Demo mode · moko? demo"
+              : `OpenRouter · ${settings.model || "choose a model"}`}
           </span>
           <button onClick={resetConversation} type="button">
             <Trash2 size={13} /> Clear

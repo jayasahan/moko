@@ -4,6 +4,9 @@ export default defineBackground(() => {
     await browser.storage.local.setAccessLevel({
       accessLevel: "TRUSTED_CONTEXTS",
     });
+    await browser.storage.session.setAccessLevel({
+      accessLevel: "TRUSTED_CONTEXTS",
+    });
   };
 
   browser.runtime.onInstalled.addListener(() => {

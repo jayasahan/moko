@@ -266,7 +266,35 @@ a:focus-visible {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.message-content {
+  margin: 0;
+  border: 1px solid var(--ink);
+  padding: 13px 14px;
+  font-size: 13px;
+  line-height: 1.58;
+  background: var(--panel);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.message-content .response-code {
+  margin: 8px 0;
+  padding: 10px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  white-space: pre;
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+}
+.message-content .response-code code {
+  font: inherit;
+}
 .message.user p {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.message.user .message-content {
   background: var(--accent);
   color: var(--accent-ink);
 }
@@ -383,6 +411,31 @@ a:focus-visible {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+.settings-shell {
+  min-height: 100vh;
+  height: 100vh;
+  grid-template-rows: auto 1fr;
+}
+.settings-content {
+  overflow: auto;
+  padding: 0 16px 24px;
+}
+.settings-content > .setup-button {
+  margin: 0 0 12px;
+}
+.transmission-note {
+  max-width: 360px;
+  margin: 10px 0 0;
+  padding: 9px;
+  border-left: 3px solid var(--ink);
+  background: var(--paper);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.loading-label {
+  padding: 24px;
 }
 
 @keyframes pulse {

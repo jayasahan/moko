@@ -5,9 +5,10 @@ export default defineConfig({
   manifest: {
     name: "moko?",
     description: "A private-by-design multilingual AI reading companion.",
-    version: "0.1.0",
+    version: "0.2.0",
     minimum_chrome_version: "116",
     permissions: ["sidePanel", "storage"],
+    host_permissions: ["https://openrouter.ai/*"],
     action: {
       default_title: "Open moko?",
     },
@@ -19,7 +20,7 @@ export default defineConfig({
     },
     content_security_policy: {
       extension_pages:
-        "default-src 'self'; connect-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'",
+        "default-src 'self'; connect-src 'self' https://openrouter.ai; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'",
     },
   },
 });
